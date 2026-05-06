@@ -1,0 +1,10 @@
+api:
+  insecure: true  # dashboard access without authentication (not recommended for production)
+
+entryPoints:
+  web:
+    address: ":80"  # port for HTTP traffic
+
+providers:
+  docker:
+    exposedByDefault: false

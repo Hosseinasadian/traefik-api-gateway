@@ -1,0 +1,112 @@
+services:
+  traefik:
+    image: traefik:v3.7
+    container_name: traefik
+    command:
+      - "--configFile=/etc/traefik/traefik.yml"
+    ports:
+      - "80:80"      # http
+      - "8080:8080"  # dashboard
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+    networks:
+      - webnet
+
+  users-service:
+    image: node:18-alpine
+    container_name: users-service
+    working_dir: /app
+    volumes:
+      - ./usersapp:/app
+    command: sh -c "npm init -y && npm install express jsonwebtoken && node app.js"
+    environment:
+      - PORT=8401
+    expose:
+      - "8401"
+    networks:
+      - webnet
+    labels:
+      - "traefik.enable=true"
+
+      - "traefik.http.routers.users.rule=PathPrefix(`/users`)"
+      - "traefik.http.routers.users.entrypoints=web"
+      - "traefik.http.services.users.loadbalancer.server.port=8401"
+
+      - "traefik.http.middlewares.users-rate-limit.ratelimit.average=10"
+      - "traefik.http.middlewares.users-rate-limit.ratelimit.burst=5"
+
+      - "traefik.http.middlewares.users-strip.stripprefix.prefixes=/users"
+
+      - "traefik.http.routers.users.middlewares=users-strip,users-rate-limit"
+
+  products-service:
+    image: node:18-alpine
+    container_name: products-service
+    working_dir: /app
+    volumes:
+      - ./productsapp:/app
+    command: sh -c "npm init -y && npm install express && node app.js"
+    environment:
+      - PORT=8402
+    expose:
+      - "8402"
+    networks:
+      - webnet
+    labels:
+      - "traefik.enable=true"
+
+      - "traefik.http.routers.products.rule=PathPrefix(`/products`)"
+      - "traefik.http.routers.products.entrypoints=web"
+      - "traefik.http.services.products.loadbalancer.server.port=8402"
+
+      - "traefik.http.middlewares.products-strip.stripprefix.prefixes=/products"
+      - "traefik.http.routers.products.middlewares=products-strip"
+
+  auth-service:
+    image: node:18-alpine
+    container_name: auth-service
+    working_dir: /app
+    volumes:
+      - ./authapp:/app
+    command: sh -c "npm init -y && npm install express jsonwebtoken && node app.js"
+    environment:
+      - PORT=8403
+    expose:
+      - "8403"
+    networks:
+      - webnet
+    labels:
+      - "traefik.enable=true"
+
+      - "traefik.http.routers.auth.rule=Host(`auth.internal`)"
+
+  info-service:
+    image: node:18-alpine
+    container_name: info-service
+    working_dir: /app
+    volumes:
+      - ./infoapp:/app
+    command: sh -c "npm init -y && npm install express && node app.js"
+    environment:
+      - PORT=8404
+    expose:
+      - "8404"
+    networks:
+      - webnet
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.info.rule=PathPrefix(`/info`)"
+      - "traefik.http.routers.info.entrypoints=web"
+      - "traefik.http.services.info.loadbalancer.server.port=8404"
+      - "traefik.http.middlewares.info-strip.stripprefix.prefixes=/info"
+
+      - "traefik.http.middlewares.auth-middleware.forwardauth.address=http://auth-service:8403/verify"
+      - "traefik.http.middlewares.auth-middleware.forwardauth.authResponseHeaders=X-User-Id,X-User-Role,X-User-Email"
+      - "traefik.http.middlewares.auth-middleware.forwardauth.trustForwardHeader=true"
+      
+      - "traefik.http.routers.info.middlewares=auth-middleware,info-strip"
+
+networks:
+  webnet:
+    driver: bridge
